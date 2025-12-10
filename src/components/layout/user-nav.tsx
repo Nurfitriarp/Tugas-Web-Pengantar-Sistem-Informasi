@@ -13,11 +13,9 @@ import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { useAuth } from '@/hooks/use-auth';
 import { LogOut, User as UserIcon } from 'lucide-react';
-import { PlaceHolderImages } from '@/lib/placeholder-images';
 
 export function UserNav() {
   const { user, logout } = useAuth();
-  const avatarPlaceholder = PlaceHolderImages.find(p => p.id === 'user-avatar');
 
   if (!user) {
     return null;
@@ -28,12 +26,11 @@ export function UserNav() {
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" className="relative h-8 w-8 rounded-full">
           <Avatar className="h-9 w-9">
-            <AvatarImage 
-              src={avatarPlaceholder?.imageUrl} 
+            {user.avatarUrl && <AvatarImage 
+              src={user.avatarUrl} 
               alt={user.name}
-              data-ai-hint={avatarPlaceholder?.imageHint} 
-            />
-            <AvatarFallback>{user.name.charAt(0)}</AvatarFallback>
+            />}
+            <AvatarFallback>{user.name?.charAt(0)}</AvatarFallback>
           </Avatar>
         </Button>
       </DropdownMenuTrigger>

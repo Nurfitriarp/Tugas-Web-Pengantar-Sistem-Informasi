@@ -200,14 +200,12 @@
         "categoryId",
         "amount",
         "startDate",
-        "endDate"
-      ]
+        "endDate"      ]
     }
   },
   "auth": {
     "providers": [
-      "password",
-      "anonymous"
+      "google.com"
     ]
   },
   "firestore": {

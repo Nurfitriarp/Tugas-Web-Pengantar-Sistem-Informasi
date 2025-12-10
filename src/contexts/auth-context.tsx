@@ -1,15 +1,22 @@
 'use client';
 
 import React, { createContext, useState, useEffect, ReactNode } from 'react';
+import {
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut,
+} from 'firebase/auth';
+import { useUser, useAuth as useFirebaseAuth } from '@/firebase';
 
-interface User {
+interface AppUser {
+  uid: string;
   name: string;
   email: string;
-  avatarUrl: string;
+  avatarUrl: string | null;
 }
 
 interface AuthContextType {
-  user: User | null;
+  user: AppUser | null;
   loading: boolean;
   login: () => void;
   logout: () => void;
@@ -17,59 +24,42 @@ interface AuthContextType {
 
 export const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-const MOCK_USER: User = {
-  name: 'Pengguna Demo',
-  email: 'demo@example.com',
-  avatarUrl: 'https://picsum.photos/seed/user-avatar/100/100',
-};
-
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
-  const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { user: firebaseUser, isUserLoading } = useUser();
+  const auth = useFirebaseAuth();
+  const [user, setUser] = useState<AppUser | null>(null);
 
   useEffect(() => {
-    // Simulate checking for a logged-in user in localStorage
-    try {
-      const storedUser = localStorage.getItem('fin-track-user');
-      if (storedUser) {
-        setUser(JSON.parse(storedUser));
-      }
-    } catch (error) {
-      console.error("Could not access localStorage", error);
-    } finally {
-      setLoading(false);
+    if (firebaseUser) {
+      setUser({
+        uid: firebaseUser.uid,
+        name: firebaseUser.displayName || 'No Name',
+        email: firebaseUser.email || 'No Email',
+        avatarUrl: firebaseUser.photoURL,
+      });
+    } else {
+      setUser(null);
     }
-  }, []);
+  }, [firebaseUser]);
 
-  const login = () => {
-    setLoading(true);
-    setTimeout(() => {
-      try {
-        localStorage.setItem('fin-track-user', JSON.stringify(MOCK_USER));
-        setUser(MOCK_USER);
-      } catch (error) {
-        console.error("Could not access localStorage", error);
-      } finally {
-        setLoading(false);
-      }
-    }, 500);
+  const login = async () => {
+    try {
+      const provider = new GoogleAuthProvider();
+      await signInWithPopup(auth, provider);
+    } catch (error) {
+      console.error("Error during Google sign-in:", error);
+    }
   };
 
-  const logout = () => {
-    setLoading(true);
-    setTimeout(() => {
-      try {
-        localStorage.removeItem('fin-track-user');
-        setUser(null);
-      } catch (error) {
-        console.error("Could not access localStorage", error);
-      } finally {
-        setLoading(false);
-      }
-    }, 500);
+  const logout = async () => {
+    try {
+      await signOut(auth);
+    } catch (error) {
+      console.error("Error during sign-out:", error);
+    }
   };
 
-  const value = { user, loading, login, logout };
+  const value = { user, loading: isUserLoading, login, logout };
 
   return (
     <AuthContext.Provider value={value}>
