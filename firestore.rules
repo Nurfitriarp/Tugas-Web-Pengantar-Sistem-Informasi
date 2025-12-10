@@ -1,0 +1,97 @@
+/**
+ * This ruleset enforces a strict user-ownership security model for the FinTrack application.
+ *
+ * Core Philosophy:
+ * Every piece of data is considered private and is owned by a specific user. The rules ensure
+ * that a user can only ever access their own information. There is no concept of public or
+ * shared data in this model.
+ *
+ * Data Structure:
+ * All user-specific data, including profiles, incomes, expenses, categories, and budgets, is
+ * hierarchically nested under a top-level `users` collection. The structure `/users/{userId}/...`
+ * is used to logically and securely partition data for each user.
+ *
+ * Key Security Decisions:
+ * - User Enumeration is Disabled: Listing the top-level `/users` collection is explicitly forbidden
+ *   to protect user privacy and prevent data scraping.
+ * - Strict Ownership: All read and write operations on a user's data tree (`/users/{userId}/*`)
+ *   are only permitted if the requesting user's authentication UID matches the `{userId}` in the path.
+ * - Relational Integrity: To ensure data consistency, the rules validate that any subcollection
+ *   document (like an income or expense record) contains a `userId` field that correctly matches
+ *   the `{userId}` from its path upon creation. This field is enforced as immutable on updates.
+ *
+ * Denormalization for Authorization:
+ * The data structure is inherently optimized for security rules. By placing all data under a
+ * user-specific path (`/users/{userId}`), authorization checks are simple, fast, and do not
+ * require expensive `get()` or `exists()` calls to other documents. The `userId` in the path
+ * is the sole source of truth for authorization decisions.
+ *
+ * Structural Segregation:
+ * The model uses structural segregation by design. All documents are private and stored in user-owned
+ * collections. There are no collections that mix public and private data, which simplifies
+ * security logic and enhances performance for queries.
+ */
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions to improve readability and maintainability.
+
+    /**
+     * Checks if a user is authenticated.
+     */
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    /**
+     * Validates if the currently authenticated user is the owner of the document.
+     * Compares the request's auth UID with the userId from the path.
+     */
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    /**
+     * Validates ownership for an existing document, ensuring it is not null.
+     * Used for safe update and delete operations.
+     */
+    function isExistingOwner(userId) {
+      return isOwner(userId) && resource != null;
+    }
+
+    /**
+     * @description Rules for the User profile document.
+     * @path /users/{userId}
+     * @allow (get) An authenticated user reads their own profile. auth.uid == userId.
+     * @allow (create) A new user creates their own profile document. auth.uid == userId.
+     * @deny (list) A user tries to list all documents in the `/users` collection.
+     * @deny (update) A user tries to update another user's profile. auth.uid != userId.
+     * @principle A user can manage their own root document, but cannot see or interact with others.
+     */
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false; // Disallow user enumeration for security and privacy.
+      allow create: if isOwner(userId) && request.resource.data.id == userId;
+      allow update: if isExistingOwner(userId) && request.resource.data.id == resource.data.id;
+      allow delete: if isExistingOwner(userId);
+
+      /**
+       * @description Generic rules for all user-owned subcollections (incomes, expenses, categories, etc.).
+       * @path /users/{userId}/{collection}/{docId}
+       * @allow (create) An authenticated user creates a new income entry in their own subcollection. auth.uid == userId.
+       * @allow (list) An authenticated user lists all expense entries they own. auth.uid == userId.
+       * @deny (get) A user attempts to read an expense entry belonging to another user. auth.uid != userId.
+       * @deny (create) A user tries to create a budget record under another user's profile. auth.uid != userId.
+       * @principle Enforces strict data ownership within a user's data tree and validates relational integrity.
+       */
+      match /{collection}/{docId} {
+        allow get: if isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && request.resource.data.userId == userId;
+        allow update: if isExistingOwner(userId) && request.resource.data.userId == resource.data.userId;
+        allow delete: if isExistingOwner(userId);
+      }
+    }
+  }
+}
